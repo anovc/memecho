@@ -1,0 +1,211 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean
+  image         String?
+  createdAt     DateTime
+  updatedAt     DateTime
+  role          String?
+  banned        Boolean?
+  banReason     String?
+  banExpires    DateTime?
+  sessions      Session[]
+  accounts      Account[]
+
+  topics       Topic[]        @relation("TopicOwner")
+  decks        Deck[]         @relation("DeckOwner")
+  cards        Flashcard[]    @relation("CardOwner")
+  reviews      Review[]       @relation("UserReviews")
+  cardProgress CardProgress[] @relation("UserCardProgress")
+  savedDecks   SavedDeck[]    @relation("UserSavedDecks")
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime
+  token          String
+  createdAt      DateTime
+  updatedAt      DateTime
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonatedBy String?
+
+  @@unique([token])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime
+  updatedAt             DateTime
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime?
+  updatedAt  DateTime?
+
+  @@map("verification")
+}
+
+model Topic {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  isPublic    Boolean @default(true)
+
+  /// Optional owner: if the user is deleted, ownerId is set to NULL, but the topic remains.
+  owner   User?   @relation("TopicOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+
+  decks Deck[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([ownerId])
+  @@map("topic")
+}
+
+model Deck {
+  id          String  @id @default(cuid())
+  title       String
+  description String?
+  isPublic    Boolean @default(true)
+
+  /// Optional owner: if the user is deleted, ownerId is set to NULL, but the deck remains.
+  owner   User?   @relation("DeckOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+
+  topic   Topic?  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  topicId String?
+
+  cards Flashcard[]
+  saves SavedDeck[] @relation("DeckSaves")
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([ownerId])
+  @@index([deletedAt])
+  @@map("deck")
+}
+
+model SavedDeck {
+  userId    String
+  deckId    String
+  createdAt DateTime @default(now())
+
+  user User @relation("UserSavedDecks", fields: [userId], references: [id], onDelete: Cascade)
+  deck Deck @relation("DeckSaves", fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@id([userId, deckId])
+  @@index([userId])
+  @@index([deckId])
+  @@map("saved_deck")
+}
+
+model Flashcard {
+  id       String  @id @default(cuid())
+  front    String
+  back     String
+  isPublic Boolean @default(true)
+
+  /// Optional creator/owner: if the user is deleted, ownerId is set to NULL, but the card remains.
+  owner   User?   @relation("CardOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+
+  deck   Deck   @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  deckId String
+
+  reviews  Review[]
+  progress CardProgress[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([ownerId])
+  @@index([deckId])
+  @@index([deletedAt])
+  @@map("flashcard")
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  user       User     @relation("UserReviews", fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  answeredAt DateTime @default(now())
+  response   Response
+  fsrsState  Json
+  nextDue    DateTime
+
+  card   Flashcard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  cardId String
+
+  @@index([userId, cardId, answeredAt])
+  @@index([cardId, answeredAt])
+  @@index([userId, nextDue])
+  @@map("review")
+}
+
+model CardProgress {
+  user   User      @relation("UserCardProgress", fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  card   Flashcard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  cardId String
+
+  fsrsState Json
+  nextDue   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, cardId])
+  @@index([nextDue])
+  @@map("card_progress")
+}
+
+enum Response {
+  AGAIN
+  HARD
+  GOOD
+  EASY
+}
